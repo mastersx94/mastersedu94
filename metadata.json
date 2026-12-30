@@ -1,0 +1,6 @@
+{
+  "name": "Masters Education",
+  "description": "Colorful 3D role-based education app with Admin, Sub-Admin, Teacher, Student, and Parent panels powered by Firebase and Gemini.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

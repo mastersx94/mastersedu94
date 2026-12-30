@@ -1,0 +1,202 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (
+          'email' in request.auth.token &&
+          'email_verified' in request.auth.token &&
+          request.auth.token.email == 'mastersedu94@gmail.com' &&
+          request.auth.token.email_verified == true
+        )
+      );
+    }
+
+    function isValidRole(role) {
+      return role in ['ADMIN', 'SUBADMIN', 'TEACHER', 'STUDENT', 'PARENT'];
+    }
+
+    function isSelfAssignableRole(role) {
+      return role in ['TEACHER', 'STUDENT', 'PARENT'];
+    }
+
+    function isValidCategory(category) {
+      return category in [
+        'NOTICE',
+        'ASSIGNMENT',
+        'ATTENDANCE',
+        'GRADE',
+        'SCHEDULE',
+        'MESSAGE',
+        'STUDENT_NOTE',
+        'POLICY'
+      ];
+    }
+
+    function isValidStatus(status) {
+      return status in ['ACTIVE', 'COMPLETED', 'PENDING', 'URGENT'];
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- SCHEMA VALIDATION BLUEPRINTS ---
+    function isValidUserProfile(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 16 &&
+        data.fullName.matches('^[a-zA-Z0-9 ]+$') &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 16 &&
+        data.username.matches('^[a-zA-Z0-9]+$') &&
+        isValidRole(data.role) &&
+        (!('detail' in data) || (data.detail is string && data.detail.size() <= 60)) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCampusRecord(data, expectedUserId) {
+      return data.userId is string && data.userId == expectedUserId &&
+        isValidRole(data.role) &&
+        isValidCategory(data.category) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+        (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 200)) &&
+        isValidStatus(data.status) &&
+        (!('score' in data) || (data.score is int && data.score >= 0 && data.score <= 100)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAiHistoryEntry(data, expectedUserId) {
+      return data.userId is string && data.userId == expectedUserId &&
+        data.mode in ['SEARCH', 'THINK'] &&
+        data.prompt is string && data.prompt.size() >= 1 && data.prompt.size() <= 500 &&
+        data.response is string && data.response.size() >= 1 && data.response.size() <= 8000 &&
+        isValidRole(data.role) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // --- ADMINS REGISTRY (read-self only, no client writes) ---
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list, create, update, delete: if false;
+    }
+
+    // --- USERS COLLECTION ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        incoming().keys().hasAll(['userId', 'fullName', 'username', 'role', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'fullName', 'username', 'role', 'detail', 'email', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        (isSelfAssignableRole(incoming().role) || isAdmin());
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        (
+          (
+            isOwner(userId) &&
+            incoming().userId == existing().userId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'username', 'detail', 'email', 'updatedAt'])
+          ) ||
+          (
+            isAdmin() &&
+            incoming().userId == existing().userId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'username', 'role', 'detail', 'email', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      // --- OWNER-SCOPED ACADEMIC RECORDS ---
+      match /records/{recordId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(recordId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && (isOwner(userId) || isAdmin());
+
+        allow create: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(recordId) &&
+          (isOwner(userId) || isAdmin()) &&
+          incoming().keys().hasAll(['userId', 'role', 'category', 'title', 'status', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'role', 'category', 'title', 'subtitle', 'status', 'score', 'createdAt', 'updatedAt']) &&
+          isValidCampusRecord(incoming(), userId);
+
+        allow update: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(recordId) &&
+          isValidCampusRecord(incoming(), userId) &&
+          (isOwner(userId) || isAdmin()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subtitle', 'category', 'status', 'score', 'role', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(recordId) && (isOwner(userId) || isAdmin());
+      }
+
+      // --- OWNER-SCOPED GEMINI AI HISTORY ---
+      match /ai_history/{entryId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(entryId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && (isOwner(userId) || isAdmin());
+
+        allow create: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(entryId) &&
+          (isOwner(userId) || isAdmin()) &&
+          incoming().keys().hasAll(['userId', 'mode', 'prompt', 'response', 'role', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'mode', 'prompt', 'response', 'role', 'createdAt', 'updatedAt']) &&
+          isValidAiHistoryEntry(incoming(), userId);
+
+        allow update: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(entryId) &&
+          isValidAiHistoryEntry(incoming(), userId) &&
+          (isOwner(userId) || isAdmin()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().mode == existing().mode &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['prompt', 'response', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(entryId) && (isOwner(userId) || isAdmin());
+      }
+    }
+  }
+}

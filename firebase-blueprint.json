@@ -1,0 +1,166 @@
+{
+  "entities": {
+    "AdminRegistry": {
+      "title": "AdminRegistry",
+      "description": "Trusted registry document marking an authenticated UID as a platform administrator.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether administrator access is active."
+        }
+      },
+      "required": ["enabled"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile and assigned role for Masters Education.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Full name up to 16 alphanumeric characters."
+        },
+        "username": {
+          "type": "string",
+          "description": "Unique username up to 16 alphanumeric characters."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["ADMIN", "SUBADMIN", "TEACHER", "STUDENT", "PARENT"],
+          "description": "Role-based panel assignment."
+        },
+        "detail": {
+          "type": "string",
+          "description": "Optional department, class, or linked child label."
+        },
+        "email": {
+          "type": "string",
+          "description": "Optional Google account email."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "fullName", "username", "role", "createdAt", "updatedAt"]
+    },
+    "CampusRecord": {
+      "title": "CampusRecord",
+      "description": "Role-scoped academic record (notice, assignment, attendance, grade, schedule, message, note, policy).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["ADMIN", "SUBADMIN", "TEACHER", "STUDENT", "PARENT"],
+          "description": "Role context that created the record."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["NOTICE", "ASSIGNMENT", "ATTENDANCE", "GRADE", "SCHEDULE", "MESSAGE", "STUDENT_NOTE", "POLICY"],
+          "description": "Record classification."
+        },
+        "title": {
+          "type": "string",
+          "description": "Short record title."
+        },
+        "subtitle": {
+          "type": "string",
+          "description": "Optional description or detail."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "COMPLETED", "PENDING", "URGENT"],
+          "description": "Lifecycle state of the record."
+        },
+        "score": {
+          "type": "integer",
+          "description": "Optional score or percentage (0-100)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "role", "category", "title", "status", "createdAt", "updatedAt"]
+    },
+    "AiHistoryEntry": {
+      "title": "AiHistoryEntry",
+      "description": "Saved Gemini Search Grounding or Deep Thinking AI response.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["SEARCH", "THINK"],
+          "description": "AI capability mode used."
+        },
+        "prompt": {
+          "type": "string",
+          "description": "User query submitted to Gemini."
+        },
+        "response": {
+          "type": "string",
+          "description": "Generated response text."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["ADMIN", "SUBADMIN", "TEACHER", "STUDENT", "PARENT"],
+          "description": "Active role panel context."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "mode", "prompt", "response", "role", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRegistry" },
+      "description": "Server-managed administrator registry."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user profile and assigned role."
+    },
+    "/users/{userId}/records/{recordId}": {
+      "schema": { "$ref": "#/entities/CampusRecord" },
+      "description": "Owner-scoped academic workspace records."
+    },
+    "/users/{userId}/ai_history/{entryId}": {
+      "schema": { "$ref": "#/entities/AiHistoryEntry" },
+      "description": "Owner-scoped saved AI research and deep reasoning history."
+    }
+  }
+}
